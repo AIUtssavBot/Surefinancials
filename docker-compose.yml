@@ -1,0 +1,68 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:15-alpine
+    container_name: fininsight-db
+    environment:
+      POSTGRES_USER: fininsight
+      POSTGRES_PASSWORD: secure_password_123
+      POSTGRES_DB: fininsight_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fininsight"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Backend API
+  backend:
+    build: ./backend
+    container_name: fininsight-backend
+    ports:
+      - "5000:5000"
+    environment:
+      - DATABASE_URL=postgresql://fininsight:secure_password_123@db:5432/fininsight_db
+      - FLASK_ENV=production
+      - SECRET_KEY=your-super-secret-key-change-this-in-production
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./backend:/app
+      - uploads:/tmp/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Frontend (React + Nginx)
+  frontend:
+    build: ./frontend
+    container_name: fininsight-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  uploads:
+
+networks:
+  default:
+    name: fininsight-network
